@@ -15,7 +15,7 @@ B=${0%%.cc}; [ "$B" -nt "$0" ] || c++ -std=c++17 -o"$B" "$0" && exec "$B" "$@";
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Location: https://github.com/hzeller/dev-tools (2026-04-17)
+// Location: https://github.com/hzeller/dev-tools (2026-12-16)
 
 // Script to run clang-tidy on files in a bazel project while caching the
 // results as clang-tidy can be pretty slow. The clang-tidy output messages
@@ -274,9 +274,13 @@ class ClangTidyRunner {
       std::cerr << "\n";
     }
 
-    const std::string uniquifier = "." + std::to_string(getpid());
     std::mutex queue_access_lock;
     auto clang_tidy_runner = [&]() {
+      std::error_code ignored_error;
+      // Per-thread unique filenames, so that different instances and same
+      // filenames in multiples threads don't interfere
+      const std::string uniquifier =
+          "." + std::to_string(getpid()) + "-" + std::to_string(gettid());
       for (;;) {
         filepath_contenthash_t work;
         {
@@ -302,7 +306,6 @@ class ClangTidyRunner {
         // NOLINTBEGIN
         if (WIFSIGNALED(r) &&
             (WTERMSIG(r) == SIGINT || WTERMSIG(r) == SIGQUIT)) {
-          std::error_code ignored_error;
           fs::remove(tmp_out, ignored_error);
           break;  // got Ctrl-C
         }
@@ -310,7 +313,7 @@ class ClangTidyRunner {
 #endif
         const std::string filter_filename = work.first.filename().string();
         RepairFilenameOccurences(filter_filename, tmp_out, tmp_out);
-        fs::rename(tmp_out, final_out);  // atomic replacement
+        fs::rename(tmp_out, final_out, ignored_error);  // atomic replacement
       }
     };
 
